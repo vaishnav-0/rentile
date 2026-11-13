@@ -4355,11 +4355,21 @@ private fun drawLinePath(
     } else {
         null
     }
+    // Bound the temporary layer by the stroke's own extent rather than the whole tile: the layer's
+    // composite on restore costs its area, so a full-tile layer per round-joined road was most of the
+    // tile's raster time. The outset covers half the stroke at the largest miter this function can
+    // draw, plus the blur. Only for modes where a transparent layer pixel leaves the tile unchanged
+    // (source-over and the DST_OUT erase); any other mode keeps the full-tile layer.
+    val tileSize = logicalSizePx.toFloat()
+    val bounded = originalBlendMode == BlendMode.SRC_OVER || originalBlendMode == BlendMode.DST_OUT
+    val pathBounds = path.bounds
+    val outset = paint.strokeWidth / 2f * maxOf(1f, paint.strokeMiter, roundLimit.toFloat()) +
+        3f * blur.toFloat() + 2f
     val layerSaveCount = canvas.saveLayer(
-        0f,
-        0f,
-        logicalSizePx.toFloat(),
-        logicalSizePx.toFloat(),
+        if (bounded) maxOf(0f, pathBounds.left - outset) else 0f,
+        if (bounded) maxOf(0f, pathBounds.top - outset) else 0f,
+        if (bounded) minOf(tileSize, pathBounds.right + outset) else tileSize,
+        if (bounded) minOf(tileSize, pathBounds.bottom + outset) else tileSize,
         layerPaint,
     )
     try {
