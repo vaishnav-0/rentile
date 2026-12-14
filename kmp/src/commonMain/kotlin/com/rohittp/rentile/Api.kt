@@ -1134,6 +1134,49 @@ public data class ValidatedDemTile(
             "encoding=$encoding, byteCount=${bytes.size}, contentDigest=$contentDigest, texels=$texels)"
 }
 
+/**
+ * Validated DEM content whose decoded texels a consumer may already hold by [contentDigest].
+ * Encoded bytes are deliberately omitted: the digest identifies them, and carrying them would
+ * require an encoded-buffer copy even when the consumer already holds the decoded content.
+ *
+ * [texels] is null only when [contentDigest] was in the caller's `heldContentDigests`. It may
+ * still be non-null for a held digest when the implementation cannot prove an earlier validation.
+ * A consumer uses non-null [texels], otherwise the texels it holds for [contentDigest].
+ * Non-null texels contain a fresh array owned by the caller, never shared with another result or
+ * kept by Rentile, so the consumer may adopt that array without copying it.
+ */
+public class DemTileContent(
+    public val requestedTile: TileId,
+    public val sourceTile: TileId,
+    public val sourceId: String,
+    public val encoding: TerrainDemEncoding,
+    public val contentDigest: String,
+    public val texels: DemTexels?,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is DemTileContent &&
+            requestedTile == other.requestedTile &&
+            sourceTile == other.sourceTile &&
+            sourceId == other.sourceId &&
+            encoding == other.encoding &&
+            contentDigest == other.contentDigest &&
+            texels == other.texels
+
+    override fun hashCode(): Int {
+        var result = requestedTile.hashCode()
+        result = 31 * result + sourceTile.hashCode()
+        result = 31 * result + sourceId.hashCode()
+        result = 31 * result + encoding.hashCode()
+        result = 31 * result + contentDigest.hashCode()
+        result = 31 * result + (texels?.hashCode() ?: 0)
+        return result
+    }
+
+    override fun toString(): String =
+        "DemTileContent(requestedTile=$requestedTile, sourceTile=$sourceTile, sourceId=$sourceId, " +
+            "encoding=$encoding, contentDigest=$contentDigest, texels=$texels)"
+}
+
 /** Operational limits owned by one long-lived [BasemapRasterizer]. */
 public data class ExecutionPolicy(
     public val maxConcurrentExchanges: Int = 8,
@@ -1607,12 +1650,43 @@ public interface BasemapRasterizer : AutoCloseable {
     /** Returns null when the prepared style has no complete supported ground-light pair. */
     public fun groundRadianceDescriptor(style: PreparedStyle): GroundRadianceDescriptor?
 
-    /** All-or-error validated DEM acquisition. Tile substitution is deliberately not applied. */
+    /**
+     * All-or-error validated DEM acquisition. Tile substitution is deliberately not applied.
+     * Absent tiles are omitted, so the result may be shorter than [tiles].
+     */
     public suspend fun acquireTerrainTiles(
         style: PreparedStyle,
         tiles: List<TileId>,
         resourceAccess: ResourceAccessMode = ResourceAccessMode.NORMAL,
     ): List<ValidatedDemTile>
+
+    /**
+     * [acquireTerrainTiles] with the same all-or-error and absent-tile omission semantics, allowing
+     * texels already held by [heldContentDigests] to be omitted as described by [DemTileContent].
+     * Every resource is still read and its content digest verified on each call.
+     *
+     * The default body acquires and returns texels for every result, including held digests, so
+     * implementations written before this member existed remain supported.
+     */
+    public suspend fun acquireTerrainTileContent(
+        style: PreparedStyle,
+        tiles: List<TileId>,
+        heldContentDigests: Set<String>,
+        resourceAccess: ResourceAccessMode = ResourceAccessMode.NORMAL,
+    ): List<DemTileContent> = acquireTerrainTiles(style, tiles, resourceAccess).map { tile ->
+        DemTileContent(
+            requestedTile = tile.requestedTile,
+            sourceTile = tile.sourceTile,
+            sourceId = tile.sourceId,
+            encoding = tile.encoding,
+            contentDigest = tile.contentDigest,
+            texels = DemTexels(
+                width = tile.texels.width,
+                height = tile.texels.height,
+                rgba = tile.texels.rgba.copyOf(),
+            ),
+        )
+    }
 
     /**
      * Draws [tiles] under [priority], which decides only which waiting request the next freed

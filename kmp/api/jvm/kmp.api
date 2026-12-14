@@ -12,6 +12,8 @@ public abstract interface class com/rohittp/rentile/BasemapRasterizer : java/lan
 	public static synthetic fun acquireSceneryCandidates$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Ljava/util/List;Lcom/rohittp/rentile/SceneryLimits;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun acquireSpriteAtlas (Lcom/rohittp/rentile/PreparedStyle;ILcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun acquireSpriteAtlas$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;ILcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun acquireTerrainTileContent (Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Ljava/util/Set;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun acquireTerrainTileContent$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Ljava/util/Set;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun acquireTerrainTiles (Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun acquireTerrainTiles$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun awaitClosed (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -61,6 +63,8 @@ public final class com/rohittp/rentile/BasemapRasterizer$DefaultImpls {
 	public static synthetic fun acquireSceneryCandidates$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Ljava/util/List;Lcom/rohittp/rentile/SceneryLimits;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun acquireSpriteAtlas (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;ILcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun acquireSpriteAtlas$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;ILcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun acquireTerrainTileContent (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Ljava/util/Set;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun acquireTerrainTileContent$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Ljava/util/Set;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun acquireTerrainTiles$default (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;Lcom/rohittp/rentile/ResourceAccessMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun extrusionCandidateRequestKey (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;Ljava/util/List;)Ljava/lang/String;
 	public static fun extrusionLayerDescriptors (Lcom/rohittp/rentile/BasemapRasterizer;Lcom/rohittp/rentile/PreparedStyle;)Ljava/util/List;
@@ -128,6 +132,19 @@ public final class com/rohittp/rentile/DemTexels {
 	public final fun getHeight ()I
 	public final fun getRgba ()[B
 	public final fun getWidth ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/rentile/DemTileContent {
+	public fun <init> (Lcom/rohittp/rentile/TileId;Lcom/rohittp/rentile/TileId;Ljava/lang/String;Lcom/rohittp/rentile/TerrainDemEncoding;Ljava/lang/String;Lcom/rohittp/rentile/DemTexels;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContentDigest ()Ljava/lang/String;
+	public final fun getEncoding ()Lcom/rohittp/rentile/TerrainDemEncoding;
+	public final fun getRequestedTile ()Lcom/rohittp/rentile/TileId;
+	public final fun getSourceId ()Ljava/lang/String;
+	public final fun getSourceTile ()Lcom/rohittp/rentile/TileId;
+	public final fun getTexels ()Lcom/rohittp/rentile/DemTexels;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

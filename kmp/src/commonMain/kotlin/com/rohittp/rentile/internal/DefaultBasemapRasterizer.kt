@@ -1,5 +1,6 @@
 package com.rohittp.rentile.internal
 
+import com.rohittp.rentile.DemTileContent
 import com.rohittp.rentile.SceneryCandidate
 import com.rohittp.rentile.SceneryCandidateBatch
 import com.rohittp.rentile.SceneryLayerQuery
@@ -1133,6 +1134,49 @@ private class DefaultBasemapRasterizer(
                 // joiner, so two requested tiles backed by one source tile would otherwise hand
                 // consumers the same mutable array.
                 texels = DemTexels(resource.width, resource.height, rgba.copyOf()),
+            )
+        }
+    }
+
+    override suspend fun acquireTerrainTileContent(
+        style: PreparedStyle,
+        tiles: List<TileId>,
+        heldContentDigests: Set<String>,
+        resourceAccess: ResourceAccessMode,
+    ): List<DemTileContent> = operation {
+        val compiledStyle = requireOwnedStyle(style)
+        val source = compiledStyle.terrainSource ?: return@operation emptyList()
+        val stableTiles = tiles.toList()
+        val stableHeldDigests = heldContentDigests.toSet()
+        stableTiles.forEach { validateTile(it, compiledStyle.policy) }
+        val samples = stableTiles.mapNotNull { tile -> source.sampleFor(tile) }.distinctBy { it.identity to it.outputTile }
+        val outcomes = supervisorScope {
+            samples.map { sample ->
+                async {
+                    sample to acquireOutcome {
+                        rasterAcquirer.acquire(
+                            sample,
+                            resourceAccess,
+                            retainPixels = true,
+                            heldDigests = stableHeldDigests,
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
+        throwAcquisitionFailures(outcomes.map { it.second })
+        outcomes.map { (sample, outcome) ->
+            val resource = (outcome as AcquisitionOutcome.Success).value
+            DemTileContent(
+                requestedTile = sample.outputTile,
+                sourceTile = TileId(sample.sourceZ, sample.sourceX, sample.sourceY),
+                sourceId = source.idDigest,
+                encoding = source.demEncoding.toPublicEncoding(),
+                contentDigest = resource.contentDigest,
+                // One flight can serve several callers or output tiles; each result owns its array.
+                texels = resource.rgba?.let { rgba ->
+                    DemTexels(width = resource.width, height = resource.height, rgba = rgba.copyOf())
+                },
             )
         }
     }

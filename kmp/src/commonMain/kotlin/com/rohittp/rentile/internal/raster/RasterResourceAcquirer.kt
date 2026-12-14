@@ -28,6 +28,8 @@ import com.rohittp.rentile.internal.executeTileRequestWithRetry
 import com.rohittp.rentile.internal.withRedactedAuthenticationQuery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.ColorAlphaType
@@ -63,6 +65,9 @@ internal class RasterResourceAcquirer(
     private val workCoordinator: ResourceWorkCoordinator,
 ) {
     private val singleFlight = SingleFlight<RawResourceKey, RasterFlight>(scope)
+    private val dimensionsMutex = Mutex()
+    // Only dimensions from successful retaining decodes, never pixels. Access order is LRU.
+    private val validatedDimensions = linkedMapOf<String, Pair<Int, Int>>()
 
     /**
      * Acquires one raster resource, optionally keeping the pixels its validation decode produces.
@@ -70,11 +75,14 @@ internal class RasterResourceAcquirer(
      * [retainPixels] is off for every ordinary raster path, so nothing but a caller that asked
      * holds a decoded copy. It is on for terrain acquisition, whose whole purpose is to hand those
      * pixels to a consumer that has no decoder for the container the provider chose.
+     * [heldDigests] allows that caller to reuse its pixels only after this acquirer has itself
+     * validated the same content with a retaining decode. It has no effect without [retainPixels].
      */
     suspend fun acquire(
         sample: RasterSample,
         accessMode: ResourceAccessMode,
         retainPixels: Boolean = false,
+        heldDigests: Set<String> = emptySet(),
     ): RasterResource {
         val url = sample.tileUrl()
         val sanitizedId = url.withRedactedAuthenticationQuery().sha256Hex()
@@ -86,7 +94,7 @@ internal class RasterResourceAcquirer(
                 val bytes = cached.bytes
                 val actualDigest = bytes.sha256Hex()
                 val decoded = if (actualDigest == cached.contentDigest) {
-                    validateRaster(bytes, sanitizedId, sample, retainPixels)
+                    validateRaster(bytes, sanitizedId, sample, retainPixels, actualDigest, heldDigests)
                 } else {
                     null
                 }
@@ -98,12 +106,12 @@ internal class RasterResourceAcquirer(
                     )
                     configuration.diagnosticSink.recordSafely(diagnostic)
                     return RasterResource(
-                        sample,
-                        bytes,
-                        actualDigest,
-                        decoded.width,
-                        decoded.height,
-                        listOf(diagnostic),
+                        sample = sample,
+                        bytes = bytes,
+                        contentDigest = actualDigest,
+                        width = decoded.width,
+                        height = decoded.height,
+                        diagnostics = listOf(diagnostic),
                         rgba = decoded.rgba,
                     )
                 }
@@ -149,7 +157,10 @@ internal class RasterResourceAcquirer(
             )
         }
         val decoded = shared.decoded?.takeIf { !retainPixels || it.rgba != null }
-            ?: validateRasterOrThrow(shared.bytes, sanitizedId, sample, retainPixels)
+            ?: heldRaster(shared.contentDigest, heldDigests, retainPixels, sample)
+            ?: validateRasterOrThrow(shared.bytes, sanitizedId, sample, retainPixels).also {
+                if (retainPixels) rememberDimensions(shared.contentDigest, it)
+            }
         sample.source.observePayloadDimensions(decoded.width, decoded.height)
         return RasterResource(
             sample = sample,
@@ -252,8 +263,10 @@ internal class RasterResourceAcquirer(
                 affectedTiles = listOf(sample.outputTile),
             )
         }
+        // Fetches always validate before storing, even if the consumer holds this digest.
         val decoded = validateRasterOrThrow(bytes, sanitizedId, sample, retainPixels)
         val digest = bytes.sha256Hex()
+        if (retainPixels) rememberDimensions(digest, decoded)
         writeStore(
             key,
             StoredRawResource(
@@ -311,8 +324,13 @@ internal class RasterResourceAcquirer(
         sanitizedId: String,
         sample: RasterSample,
         retainPixels: Boolean,
+        contentDigest: String,
+        heldDigests: Set<String>,
     ): DecodedRaster? = try {
-        validateRasterOrThrow(bytes, sanitizedId, sample, retainPixels)
+        heldRaster(contentDigest, heldDigests, retainPixels, sample)
+            ?: validateRasterOrThrow(bytes, sanitizedId, sample, retainPixels).also {
+                if (retainPixels) rememberDimensions(contentDigest, it)
+            }
     } catch (_: ResourceDecodeException) {
         null
     } catch (_: SafetyLimitException) {
@@ -339,6 +357,30 @@ internal class RasterResourceAcquirer(
         } else {
             decodeForValidationOnly(bytes, sanitizedId, sample)
         }
+    }
+
+    private suspend fun rememberDimensions(contentDigest: String, decoded: DecodedRaster) {
+        dimensionsMutex.withLock {
+            validatedDimensions.remove(contentDigest)
+            validatedDimensions[contentDigest] = decoded.width to decoded.height
+            if (validatedDimensions.size > MAXIMUM_VALIDATED_DIMENSIONS) {
+                validatedDimensions.remove(validatedDimensions.keys.first())
+            }
+        }
+    }
+
+    private suspend fun heldRaster(
+        contentDigest: String,
+        heldDigests: Set<String>,
+        retainPixels: Boolean,
+        sample: RasterSample,
+    ): DecodedRaster? {
+        if (!retainPixels || contentDigest !in heldDigests) return null
+        val dimensions = dimensionsMutex.withLock {
+            validatedDimensions.remove(contentDigest)?.also { validatedDimensions[contentDigest] = it }
+        } ?: return null
+        enforceRasterLimits(dimensions.first, dimensions.second, sample, recordDecodedBytes = false)
+        return DecodedRaster(width = dimensions.first, height = dimensions.second, rgba = null)
     }
 
     private fun decodeForValidationOnly(
@@ -414,7 +456,12 @@ internal class RasterResourceAcquirer(
         }
     }
 
-    private fun enforceRasterLimits(width: Int, height: Int, sample: RasterSample) {
+    private fun enforceRasterLimits(
+        width: Int,
+        height: Int,
+        sample: RasterSample,
+        recordDecodedBytes: Boolean = true,
+    ) {
         val maxDimension = configuration.resourceLimits.maxRasterDimensionPx
         val observedDimension = maxOf(width, height)
         if (width <= 0 || height <= 0 || observedDimension > maxDimension) {
@@ -442,13 +489,15 @@ internal class RasterResourceAcquirer(
                 affectedTiles = listOf(sample.outputTile),
             )
         }
-        configuration.metricsSink.recordSafely(
-            RentileMetric(
-                MetricName.RESOURCE_DECODED_BYTES,
-                value = decodedBytes,
-                resourceClass = sample.source.resourceClass,
-            ),
-        )
+        if (recordDecodedBytes) {
+            configuration.metricsSink.recordSafely(
+                RentileMetric(
+                    MetricName.RESOURCE_DECODED_BYTES,
+                    value = decodedBytes,
+                    resourceClass = sample.source.resourceClass,
+                ),
+            )
+        }
     }
 
     private fun undecodableTile(sanitizedId: String, sample: RasterSample, cause: Throwable?) =
@@ -479,3 +528,6 @@ internal class RasterResourceAcquirer(
             affectedTiles = listOf(sample.outputTile),
         )
 }
+
+/** Validated digests whose dimensions are remembered: two ints each, so the bound is about memory hygiene, not size. */
+private const val MAXIMUM_VALIDATED_DIMENSIONS = 4096

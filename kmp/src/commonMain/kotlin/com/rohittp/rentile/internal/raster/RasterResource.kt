@@ -38,7 +38,8 @@ internal data class RasterResource(
     /**
      * Canonical RGBA8, unpremultiplied, top-down and tightly packed at `width * 4` bytes per row -
      * the pixels the validating decode already produced, kept only for callers that asked for
-     * them. Null everywhere else, so an ordinary raster acquisition holds no decoded copy.
+     * them. Also null when a terrain consumer holds this verified digest and this acquirer
+     * remembers a successful retaining decode. An ordinary raster acquisition holds no decoded copy.
      */
     val rgba: ByteArray? = null,
 )
