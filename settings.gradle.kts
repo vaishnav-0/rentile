@@ -19,12 +19,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            url = uri("https://maven.pkg.jetbrains.space/public/p/compose/dev")
-            content {
-                includeGroup("org.jetbrains.skiko")
-            }
-        }
     }
 }
 
